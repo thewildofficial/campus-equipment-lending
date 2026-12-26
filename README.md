@@ -1,6 +1,6 @@
 # Campus Equipment Lending
 
-Spring Boot Lab 02. A REST API for campus lending desks (`LendingDeskProfile`) and the individual
+Spring Boot Lab 03. A REST API for campus lending desks (`LendingDeskProfile`) and the individual
 equipment units each desk manages (`EquipmentItem`), stored in PostgreSQL through JPA.
 
 **Stack:** Java 17+, Spring Boot 4.1.4, Spring Data JPA (Hibernate), PostgreSQL, Maven wrapper.
@@ -36,20 +36,31 @@ export DB_PASSWORD='choose-a-local-password'
 | HTTP | Path | Java method | Success | Errors |
 |---|---|---|---|---|
 | POST | `/api/profiles` | `create` | 201 | 400, 409 |
-| GET | `/api/profiles` | `findAll` | 200 | |
+| GET | `/api/profiles` | `findAll` | 200 | 400 |
 | GET | `/api/profiles/{id}` | `findById` | 200 | 400, 404 |
 | PUT | `/api/profiles/{id}` | `replace` | 200 | 400, 404, 409 |
 | PATCH | `/api/profiles/{id}` | `patch` | 200 | 400, 404, 409 |
 | GET | `/api/profiles/search?tag=` | `searchByTag` | 200 | 400 |
 | POST | `/api/listings` | `create` | 201 | 400, 404 (owner) |
-| GET | `/api/listings` | `findAll` | 200 | |
+| GET | `/api/listings` | `findAll` | 200 | 400 |
 | GET | `/api/listings/{id}` | `findById` | 200 | 400, 404 |
 | PUT | `/api/listings/{id}` | `replace` | 200 | 400, 404, 409 |
 | PATCH | `/api/listings/{id}` | `patch` | 200 | 400, 404, 409 |
 | GET | `/api/listings/search?tag=` | `searchByTag` | 200 | 400 |
 | GET | `/api/listings/by-owner/{ownerId}` | `findByOwnerId` | 200 | 400, 404 |
 
-A list or search with no matches returns `[]`. A create also returns a `Location` header.
+POST returns a `Location` header. All five collection routes accept `page` (zero-based, default 0)
+and `size` (1 to 100, default 10). Search requires a nonblank tag of at most 40 characters after
+trimming. IDs must be positive. An unknown owner returns 404.
+
+The database filters by tag or owner, sorts by ascending ID and returns one page.
+For example, `GET /api/listings/search?tag=camera&page=1&size=2` with one matching item returns
+
+```json
+{"content":[],"page":1,"size":2,"totalElements":1,"totalPages":1,"first":false,"last":true}
+```
+
+With no matches, both totals are zero and both flags are true.
 
 ### Example: the lab walkthrough
 
@@ -81,10 +92,10 @@ curl -X PATCH localhost:8080/api/profiles/1 -H 'Content-Type: application/json' 
 
 | Field | `LendingDeskProfile` | `EquipmentItem` | Rules |
 |---|---|---|---|
-| `name` | desk name | asset name | up to 100 characters |
+| `name` | desk name | asset name | 2 to 100 characters after trimming |
 | `email` | contact email | | valid email, up to 254 characters, unique ignoring case |
-| `description` | equipment summary | description | up to 2000 characters |
-| `tags` | supported categories | equipment categories | 1 to 20 tags, up to 50 characters each |
+| `description` | equipment summary | description | 5 to 1000 characters after trimming |
+| `tags` | supported categories | equipment categories | 0 to 10 tags, each 1 to 40 characters after trimming |
 | `ownerId` | | owning desk | must be an existing profile |
 
 Every field is required. Both entities call their categories `tags`, matching the `searchByTag` endpoints.
@@ -104,7 +115,7 @@ Each entity has four DTOs. Entities never leave the service layer.
 |---|---|
 | field omitted | the stored value is kept |
 | `"field": null` | **400**, nothing changes, because every field is required |
-| `"field": value` | the value is validated and stored; `tags` replaces the whole list |
+| `"field": value` | the value is validated and stored; `tags` replaces the whole list and `[]` clears it |
 | `{}` | 200, nothing changes |
 
 ### Tags and emails
@@ -116,10 +127,14 @@ Each entity has four DTOs. Entities never leave the service layer.
 
 ### Errors
 
-- Exceptions carry their status through `@ResponseStatus`, and Spring Boot's standard error body is used.
-  The lab excludes a global error handler.
-- Beyond the lab's 409 for a duplicate email, two requests changing the same record at the same moment
-  can also produce a 409, so that neither silently overwrites the other. The client can retry.
+Validation and malformed requests return 400. Missing records return 404. Duplicate emails
+and concurrent updates return 409. The global handler preserves framework statuses such as
+405 and 415. Unexpected exceptions are logged and return 500 with `Internal server error`.
+Field and parameter errors are keyed by name. Other errors use an empty object.
+
+```json
+{"status":400,"message":"Validation failed","path":"/api/listings","errors":{"size":"must be greater than or equal to 1"}}
+```
 
 ## Verification
 
@@ -138,22 +153,7 @@ TEST_DB_USERNAME=campus_lending TEST_DB_PASSWORD='choose-a-local-password' ./mvn
 The Postman collection is `postman/Campus-Equipment-Lending.postman_collection.json`. Import it and run the
 whole collection in order, or use `npx newman run postman/*.json`. It can be repeated on the same database.
 
-### Results (24 December 2026)
-
-| Check | Result |
-|---|---|
-| Automated tests on H2 | 66 of 66 passed |
-| Automated tests on PostgreSQL 17.7 | 66 of 66 passed |
-| Postman collection on PostgreSQL, run twice | 27 of 27 requests and 49 of 49 assertions passed, both times |
-| Records after killing and restarting the application on PostgreSQL | identical |
-
-| Lab requirement | Covered by |
-|---|---|
-| Create, list, retrieve, replace, patch, search | `walkthroughFromTheHandout`, `putReplacesEveryEditableFieldAndKeepsTheId` |
-| GET responses contain DTO fields | `responsesContainExactlyTheDtoFields` |
-| Records survive a restart | `RestartTests` |
-| Patching one field preserves the rest | `patchChangesOneFieldAndPreservesTheRest` (every field) |
-| Explicit null and invalid input | `missingAndNullFieldsAreRejected`, `invalidValuesAreRejectedByEveryWrite` |
-| Mixed-case tag search, no results | `tagSearchIgnoresCase`, `emptyResultsAreEmptyArrays` |
-| Missing record, unknown owner | `missingRecordsAndOwnersReturn404` |
-| Duplicate email | `duplicateEmailIsAConflictInAnyCase`, `simultaneousCreatesWithOneEmailLeaveOneProfile` |
+The HTTP tests cover both modules, all five paginated routes, case-insensitive tag searches,
+invalid and partial writes, missing owners, duplicate emails and concurrent requests.
+`RestartTests` uses a temporary on-disk H2 database in both runs.
+`GlobalExceptionHandlerTests` simulates an unexpected failure and checks the safe response.

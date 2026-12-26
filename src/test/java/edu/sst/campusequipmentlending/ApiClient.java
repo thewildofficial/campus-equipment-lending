@@ -42,8 +42,12 @@ class ApiClient {
     }
 
     private Result send(String method, String path, String body) {
+        return send(method, path, body, "application/json");
+    }
+
+    Result send(String method, String path, String body, String contentType) {
         HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + path))
-                .header("Content-Type", "application/json")
+                .header("Content-Type", contentType)
                 .method(method, body == null
                         ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(body))

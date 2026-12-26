@@ -9,10 +9,10 @@ import java.util.List;
 
 /** Body of POST /api/profiles. Every field is required; the ID is generated. */
 public record LendingDeskProfileCreateRequest(
-        @NotNull @ReadableText @Size(max = 100) String name,
-        @NotNull @Email @ReadableText @Size(max = 254) String email,
-        @NotNull @ReadableText @Size(max = 2000) String description,
-        @NotNull @Size(min = 1, max = 20)
-        List<@NotNull @ReadableText @Size(max = 50) String> tags
+        @NotNull @ReadableText(min = 2, max = 100) String name,
+        @NotNull @Email @ReadableText(max = 254) String email,
+        @NotNull @ReadableText(min = 5, max = 1000) String description,
+        @NotNull @Size(max = 10)
+        List<@NotNull @ReadableText(max = 40) String> tags
 ) {
 }

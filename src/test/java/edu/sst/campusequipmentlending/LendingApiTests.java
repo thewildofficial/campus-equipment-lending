@@ -71,12 +71,12 @@ class LendingApiTests {
         long item = api.post("/api/listings", camera(desk)).id();
 
         for (JsonNode body : List.of(api.get("/api/profiles/" + desk).body(),
-                api.get("/api/profiles").body().get(0))) {
+                api.get("/api/profiles").body().get("content").get(0))) {
             assertThat(body.propertyNames())
                     .containsExactlyInAnyOrder("id", "name", "email", "description", "tags");
         }
         for (JsonNode body : List.of(api.get("/api/listings/" + item).body(),
-                api.get("/api/listings").body().get(0))) {
+                api.get("/api/listings").body().get("content").get(0))) {
             assertThat(body.propertyNames())
                     .containsExactlyInAnyOrder("id", "name", "description", "tags", "ownerId");
             assertThat(body.get("ownerId").asLong()).isEqualTo(desk);
@@ -90,8 +90,8 @@ class LendingApiTests {
                 "/api/profiles/search?tag=none", "/api/listings/by-owner/" + desk)) {
             Result result = api.get(path);
             assertThat(result.status()).as(path).isEqualTo(200);
-            assertThat(result.body().isArray()).as(path).isTrue();
-            assertThat(result.body().size()).as(path).isZero();
+            assertThat(result.body().get("content").isArray()).as(path).isTrue();
+            assertThat(result.body().get("content").size()).as(path).isZero();
         }
     }
 
@@ -125,8 +125,8 @@ class LendingApiTests {
         long desk = createDesk("a@example.test", "media");
         api.post("/api/listings", listing(desk, "\"media\""));
 
-        assertThat(api.get("/api/profiles/search?tag=" + tag).body().size()).isZero();
-        assertThat(api.get("/api/listings/search?tag=" + tag).body().size()).isZero();
+        assertThat(api.get("/api/profiles/search?tag=" + tag).body().get("content").size()).isZero();
+        assertThat(api.get("/api/listings/search?tag=" + tag).body().get("content").size()).isZero();
     }
 
     @Test
@@ -136,10 +136,10 @@ class LendingApiTests {
 
         Result found = api.get("/api/profiles/search?tag=video");
         assertThat(ids(found)).containsExactly(desk);
-        assertThat(texts(found.body().get(0).get("tags"))).containsExactly("audio", "video");
+        assertThat(texts(found.body().get("content").get(0).get("tags"))).containsExactly("audio", "video");
         Result foundItems = api.get("/api/listings/search?tag=LENS");
         assertThat(ids(foundItems)).containsExactly(item);
-        assertThat(texts(foundItems.body().get(0).get("tags"))).containsExactly("camera", "lens");
+        assertThat(texts(foundItems.body().get("content").get(0).get("tags"))).containsExactly("camera", "lens");
     }
 
     // ---- PUT and PATCH ----
@@ -240,13 +240,19 @@ class LendingApiTests {
             "/api/profiles | email       | \"\"",
             "/api/profiles | email       | \" a@example.test\"",
             "/api/profiles | description | \" \"",
-            "/api/profiles | tags        | []",
+            "/api/profiles | name        | \" x \"",
+            "/api/profiles | description | \" abcd \"",
+            "/api/profiles | tags        | [\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\",\"i\",\"j\",\"k\"]",
             "/api/profiles | tags        | [\"ok\",\" \"]",
             "/api/profiles | tags        | [\"ok\",null]",
             "/api/profiles | tags        | \"media\"",
             "/api/listings | name        | \" \"",
             "/api/listings | description | \"\"",
-            "/api/listings | tags        | []",
+            "/api/listings | ownerId     | 0",
+            "/api/listings | ownerId     | -2",
+            "/api/listings | ownerId     | \"1\"",
+            "/api/listings | tags        | [12]",
+            "/api/listings | name        | 123",
             "/api/listings | tags        | [null]",
             "/api/listings | ownerId     | \"abc\"",
             "/api/listings | ownerId     | 1.9",
@@ -255,15 +261,17 @@ class LendingApiTests {
         long desk = createDesk("a@example.test", "media");
         long item = api.post("/api/listings", camera(desk)).id();
         String path = route + "/" + (route.endsWith("profiles") ? desk : item);
+        JsonNode before = api.get(path).body();
         String body = with(route.endsWith("profiles") ? DESK : camera(desk), field, value);
 
         assertThat(api.post(route, body).status()).as("POST").isEqualTo(400);
         assertThat(api.put(path, body).status()).as("PUT").isEqualTo(400);
         assertThat(api.patch(path, "{\"%s\":%s}".formatted(field, value)).status()).as("PATCH").isEqualTo(400);
+        assertThat(api.get(path).body()).isEqualTo(before);
     }
 
     @ParameterizedTest
-    @CsvSource({"name,100", "description,2000", "tags,50"})
+    @CsvSource({"name,100", "description,1000", "tags,40"})
     void lengthLimitsAreInclusive(String field, int max) {
         String quote = field.equals("tags") ? "[\"%s\"]" : "\"%s\"";
         assertThat(api.post("/api/profiles", with(DESK, field, quote.formatted("x".repeat(max + 1)))).status())
@@ -292,7 +300,7 @@ class LendingApiTests {
         Result result = api.post("/api/profiles", with(DESK, "email", "\"nope\""));
         assertThat(result.status()).isEqualTo(400);
         assertThat(result.body().get("errors").size()).isEqualTo(1);
-        assertThat(result.body().get("errors").get(0).get("field").asString()).isEqualTo("email");
+        assertThat(result.body().get("errors").get("email").asString()).isNotBlank();
     }
 
     // ---- 404 ----
@@ -306,10 +314,10 @@ class LendingApiTests {
         assertThat(List.of(
                 api.get("/api/profiles/" + missing),
                 api.put("/api/profiles/" + missing, with(DESK, "email", "\"new@example.test\"")),
-                api.patch("/api/profiles/" + missing, "{\"name\":\"x\"}"),
+                api.patch("/api/profiles/" + missing, "{\"name\":\"xx\"}"),
                 api.get("/api/listings/" + missing + item),
                 api.put("/api/listings/" + missing + item, camera(desk)),
-                api.patch("/api/listings/" + missing + item, "{\"name\":\"x\"}"),
+                api.patch("/api/listings/" + missing + item, "{\"name\":\"xx\"}"),
                 api.get("/api/listings/by-owner/" + missing),
                 api.post("/api/listings", camera(missing)),
                 api.put("/api/listings/" + item, camera(missing)),
@@ -318,7 +326,7 @@ class LendingApiTests {
                     assertThat(result.status()).isEqualTo(404);
                     assertThat(result.body().get("message").asString()).contains("not found with id");
                 });
-        assertThat(api.get("/api/listings").body().size()).isEqualTo(1);
+        assertThat(api.get("/api/listings").body().get("content").size()).isEqualTo(1);
         assertThat(api.get("/api/listings/" + item).body().get("ownerId").asLong()).isEqualTo(desk);
     }
 
@@ -334,7 +342,7 @@ class LendingApiTests {
         assertThat(api.put("/api/profiles/" + other, duplicate).status()).isEqualTo(409);
         assertThat(api.patch("/api/profiles/" + other, "{\"email\":\"Taken@example.test\"}").status()).isEqualTo(409);
         assertThat(api.get("/api/profiles/" + other).body().get("email").asString()).isEqualTo("other@example.test");
-        assertThat(api.get("/api/profiles").body().size()).isEqualTo(2);
+        assertThat(api.get("/api/profiles").body().get("content").size()).isEqualTo(2);
     }
 
     @Test
@@ -350,7 +358,7 @@ class LendingApiTests {
 
         assertThat(statuses).containsOnly(201, 409);
         assertThat(statuses).filteredOn(status -> status == 201).hasSize(1);
-        assertThat(api.get("/api/profiles").body().size()).isEqualTo(1);
+        assertThat(api.get("/api/profiles").body().get("content").size()).isEqualTo(1);
     }
 
     @Test
@@ -364,6 +372,84 @@ class LendingApiTests {
             assertThat(statuses).isSubsetOf(200, 409).contains(200);
             List<String> tags = texts(api.get(path).body().get("tags"));
             assertThat(tags).hasSize(2).contains("shared");
+        }
+    }
+
+    @Test
+    void collectionsFilterBeforePagingAndKeepTotals() {
+        long a = createDesk("a@example.test", "camera");
+        long b = createDesk("b@example.test", "audio");
+        long c = createDesk("c@example.test", "Camera");
+        long one = api.post("/api/listings", camera(a)).id();
+        long two = api.post("/api/listings", listing(b, "\"audio\"")).id();
+        long three = api.post("/api/listings", camera(a)).id();
+        checkPages("/api/profiles", List.of(a, b, c));
+        checkPages("/api/profiles/search?tag=camera", List.of(a, c));
+        checkPages("/api/listings", List.of(one, two, three));
+        checkPages("/api/listings/search?tag=camera", List.of(one, three));
+        checkPages("/api/listings/by-owner/" + a, List.of(one, three));
+        checkPages("/api/listings/search?tag=other", List.of());
+    }
+
+    private void checkPages(String route, List<Long> expected) {
+        String prefix = route + (route.contains("?") ? "&" : "?");
+        Result defaults = api.get(route);
+        assertThat(ids(defaults)).isEqualTo(expected);
+        assertThat(defaults.body().get("size").asInt()).isEqualTo(10);
+        assertThat(defaults.body().get("page").asInt()).isZero();
+        for (int page = 0; page <= expected.size() + 1; page++) {
+            Result result = api.get(prefix + "size=1&page=" + page);
+            JsonNode body = result.body();
+            assertThat(ids(result)).isEqualTo(expected.stream().skip(page).limit(1).toList());
+            assertThat(body.get("page").asInt()).isEqualTo(page);
+            assertThat(body.get("size").asInt()).isOne();
+            assertThat(body.get("totalElements").asLong()).isEqualTo(expected.size());
+            assertThat(body.get("totalPages").asInt()).isEqualTo(expected.size());
+            assertThat(body.get("first").asBoolean()).isEqualTo(page == 0 || expected.isEmpty());
+            assertThat(body.get("last").asBoolean()).isEqualTo(page >= expected.size() - 1);
+        }
+        Result distant = api.get(prefix + "page=2147483647&size=100");
+        assertThat(ids(distant)).isEmpty();
+        assertThat(distant.body().get("totalElements").asLong()).isEqualTo(expected.size());
+        assertThat(distant.body().get("last").asBoolean()).isTrue();
+        for (String param : List.of("size=0", "size=101", "page=-1", "page=abc")) {
+            assertInvalid(api.get(prefix + param), param.split("=")[0]);
+        }
+    }
+
+    @Test
+    void errorsIdentifyInvalidParametersAndFields() {
+        for (String path : List.of("/api/profiles", "/api/listings")) {
+            assertInvalid(api.get(path + "/0"), "id");
+            assertInvalid(api.get(path + "/search"), "tag");
+            assertInvalid(api.get(path + "/search?tag=" + "a".repeat(41)), "tag");
+            assertInvalid(api.patch(path + "/1", "{\"name\":null}"), "name");
+            assertInvalid(api.put(path + "/1", "{}"), "description");
+            assertInvalid(api.patch(path + "/1", "{\"tags\":[\" \" ]}"), "tags[0]");
+            assertThat(api.send("DELETE", path, null, "application/json").status()).isEqualTo(405);
+            assertThat(api.send("POST", path, "text", "text/plain").status()).isEqualTo(415);
+        }
+        assertInvalid(api.get("/api/listings/by-owner/-1"), "ownerId");
+    }
+
+    private void assertInvalid(Result result, String field) {
+        assertThat(result.status()).as(result.raw().body()).isEqualTo(400);
+        assertThat(result.body().get("status").asInt()).isEqualTo(400);
+        assertThat(result.body().get("path").asString()).isEqualTo(result.raw().uri().getPath());
+        assertThat(result.body().get("errors").propertyNames()).contains(field);
+    }
+
+    @Test
+    void patchClearsTagsAndValidatesAfterTrimming() {
+        long desk = createDesk("a@example.test", "camera");
+        long item = api.post("/api/listings", camera(desk)).id();
+        for (String path : List.of("/api/profiles/" + desk, "/api/listings/" + item)) {
+            String name = "x".repeat(100);
+            Result updated = api.patch(path, "{\"tags\":[],\"name\":\" " + name + " \"}");
+            assertThat(updated.status()).isEqualTo(200);
+            assertThat(updated.body().get("name").asString()).isEqualTo(name);
+            assertThat(updated.body().get("tags").size()).isZero();
+            assertThat(api.patch(path, "{}").body()).isEqualTo(updated.body());
         }
     }
 
@@ -433,7 +519,7 @@ class LendingApiTests {
     private static List<Long> ids(Result result) {
         assertThat(result.status()).isEqualTo(200);
         List<Long> ids = new ArrayList<>();
-        result.body().forEach(node -> ids.add(node.get("id").asLong()));
+        result.body().get("content").forEach(node -> ids.add(node.get("id").asLong()));
         return ids;
     }
 

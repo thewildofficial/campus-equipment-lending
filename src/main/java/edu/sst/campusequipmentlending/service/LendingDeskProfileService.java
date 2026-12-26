@@ -1,21 +1,22 @@
 package edu.sst.campusequipmentlending.service;
 
 import edu.sst.campusequipmentlending.dto.LendingDeskProfileCreateRequest;
+import edu.sst.campusequipmentlending.dto.LendingDeskProfilePageResponse;
 import edu.sst.campusequipmentlending.dto.LendingDeskProfilePatchRequest;
 import edu.sst.campusequipmentlending.dto.LendingDeskProfileReplaceRequest;
 import edu.sst.campusequipmentlending.dto.LendingDeskProfileResponse;
 import edu.sst.campusequipmentlending.entity.LendingDeskProfile;
 import edu.sst.campusequipmentlending.exception.ConflictException;
-import edu.sst.campusequipmentlending.exception.ResourceNotFoundException;
+import edu.sst.campusequipmentlending.exception.DuplicateLendingDeskProfileEmailException;
+import edu.sst.campusequipmentlending.exception.LendingDeskProfileNotFoundException;
 import edu.sst.campusequipmentlending.repository.LendingDeskProfileRepository;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
 import java.util.Locale;
 
 @Service
@@ -38,8 +39,8 @@ public class LendingDeskProfileService {
         return save(profile);
     }
 
-    public List<LendingDeskProfileResponse> findAll() {
-        return profiles.findAll(Sort.by("id")).stream().map(this::toResponse).toList();
+    public LendingDeskProfilePageResponse findAll(int page, int size) {
+        return toPage(Requests.page(page, size, paging -> profiles.findAll(paging)));
     }
 
     public LendingDeskProfileResponse findById(Long id) {
@@ -75,13 +76,18 @@ public class LendingDeskProfileService {
         return save(profile);
     }
 
-    public List<LendingDeskProfileResponse> searchByTag(String tag) {
-        return profiles.findDistinctByTag(Tags.normalize(tag)).stream().map(this::toResponse).toList();
+    public LendingDeskProfilePageResponse searchByTag(String tag, int page, int size) {
+        return toPage(Requests.page(page, size, paging -> profiles.findDistinctByTag(Tags.normalize(tag), paging)));
+    }
+
+    private LendingDeskProfilePageResponse toPage(Page<LendingDeskProfile> result) {
+        return new LendingDeskProfilePageResponse(result.map(this::toResponse));
     }
 
     private LendingDeskProfile get(Long id) {
+        Requests.checkId(id);
         return profiles.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Lending desk profile", id));
+                .orElseThrow(() -> new LendingDeskProfileNotFoundException(id));
     }
 
     /** Returns the email in stored form, or fails if a profile other than {@code ownId} uses it. */
@@ -90,7 +96,7 @@ public class LendingDeskProfileService {
         profiles.findByEmailIgnoreCase(normalized)
                 .filter(existing -> !existing.getId().equals(ownId))
                 .ifPresent(existing -> {
-                    throw emailTaken();
+                    throw new DuplicateLendingDeskProfileEmailException();
                 });
         return normalized;
     }
@@ -109,14 +115,10 @@ public class LendingDeskProfileService {
                     && violation.getConstraintName() != null
                     && violation.getConstraintName().toLowerCase(Locale.ROOT)
                             .contains(LendingDeskProfile.EMAIL_CONSTRAINT)) {
-                throw emailTaken();
+                throw new DuplicateLendingDeskProfileEmailException();
             }
             throw e;
         }
-    }
-
-    private ConflictException emailTaken() {
-        return new ConflictException("Contact email is already used by another lending desk profile");
     }
 
     private LendingDeskProfileResponse toResponse(LendingDeskProfile profile) {

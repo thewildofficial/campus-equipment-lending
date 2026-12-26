@@ -13,7 +13,7 @@
     <artifactId>campus-equipment-lending</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>Campus Equipment Lending</name>
-    <description>Spring Boot Lab 02: lending desks and the equipment units they manage</description>
+    <description>Spring Boot Lab 03: lending desks and the equipment units they manage</description>
 
     <properties>
         <java.version>17</java.version>

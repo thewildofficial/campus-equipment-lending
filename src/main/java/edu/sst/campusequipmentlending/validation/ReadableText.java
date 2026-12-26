@@ -1,30 +1,46 @@
 package edu.sst.campusequipmentlending.validation;
 
 import jakarta.validation.Constraint;
+import jakarta.validation.ConstraintValidator;
+import jakarta.validation.ConstraintValidatorContext;
 import jakarta.validation.Payload;
-import jakarta.validation.ReportAsSingleViolation;
-import jakarta.validation.constraints.Pattern;
 
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/**
- * Text with at least one visible character and nothing PostgreSQL cannot store
- * (NUL characters and unpaired surrogates would otherwise surface as a 500).
- * Null passes, so PATCH fields can be omitted; add {@code @NotNull} where a value is required.
- */
-@Pattern(regexp = "(?sU)[^\\x00\\p{Cs}]*[^\\s\\p{Cntrl}\\p{Cs}][^\\x00\\p{Cs}]*")
-@ReportAsSingleViolation
-@Constraint(validatedBy = {})
+/** Measures stripped text. Null is allowed for omitted PATCH fields. */
+@Constraint(validatedBy = ReadableText.Validator.class)
 @Target({ElementType.FIELD, ElementType.PARAMETER, ElementType.TYPE_USE})
 @Retention(RetentionPolicy.RUNTIME)
 public @interface ReadableText {
-
-    String message() default "must not be blank or contain invalid characters";
-
+    int min() default 1;
+    int max();
+    String message() default "must contain visible text and be {min} to {max} characters after trimming";
     Class<?>[] groups() default {};
-
     Class<? extends Payload>[] payload() default {};
+
+    class Validator implements ConstraintValidator<ReadableText, String> {
+        private int min;
+        private int max;
+
+        @Override
+        public void initialize(ReadableText rule) {
+            min = rule.min();
+            max = rule.max();
+        }
+
+        @Override
+        public boolean isValid(String value, ConstraintValidatorContext context) {
+            if (value == null) {
+                return true;
+            }
+            String text = value.strip();
+            // PostgreSQL cannot store NUL or unpaired surrogates.
+            return text.length() >= min && text.length() <= max
+                    && text.codePoints().noneMatch(c -> c == 0 || Character.getType(c) == Character.SURROGATE)
+                    && text.codePoints().anyMatch(c -> !Character.isSpaceChar(c) && !Character.isISOControl(c));
+        }
+    }
 }

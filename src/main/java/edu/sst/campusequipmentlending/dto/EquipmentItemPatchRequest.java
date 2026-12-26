@@ -4,13 +4,14 @@ import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
 import edu.sst.campusequipmentlending.validation.ReadableText;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
 
 /**
  * Body of PATCH /api/listings/{id}. An omitted field arrives as null and keeps its stored value.
- * An explicit JSON null is rejected with 400, because no field may be empty.
+ * An explicit JSON null is rejected with 400, because all fields are required.
  *
  * <p>A class with setters rather than a record: Jackson's null check would also reject omitted
  * fields if they were record components.
@@ -18,18 +19,19 @@ import java.util.List;
 public class EquipmentItemPatchRequest {
 
     @JsonSetter(nulls = Nulls.FAIL)
-    @ReadableText @Size(max = 100)
+    @ReadableText(min = 2, max = 100)
     private String name;
 
     @JsonSetter(nulls = Nulls.FAIL)
-    @ReadableText @Size(max = 2000)
+    @ReadableText(min = 5, max = 1000)
     private String description;
 
     @JsonSetter(nulls = Nulls.FAIL)
-    @Size(min = 1, max = 20)
-    private List<@NotNull @ReadableText @Size(max = 50) String> tags;
+    @Size(max = 10)
+    private List<@NotNull @ReadableText(max = 40) String> tags;
 
     @JsonSetter(nulls = Nulls.FAIL)
+    @Positive
     private Long ownerId;
 
     public String getName() {

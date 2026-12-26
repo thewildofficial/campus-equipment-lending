@@ -1,21 +1,21 @@
 package edu.sst.campusequipmentlending.service;
 
 import edu.sst.campusequipmentlending.dto.EquipmentItemCreateRequest;
+import edu.sst.campusequipmentlending.dto.EquipmentItemPageResponse;
 import edu.sst.campusequipmentlending.dto.EquipmentItemPatchRequest;
 import edu.sst.campusequipmentlending.dto.EquipmentItemReplaceRequest;
 import edu.sst.campusequipmentlending.dto.EquipmentItemResponse;
 import edu.sst.campusequipmentlending.entity.EquipmentItem;
 import edu.sst.campusequipmentlending.entity.LendingDeskProfile;
 import edu.sst.campusequipmentlending.exception.ConflictException;
-import edu.sst.campusequipmentlending.exception.ResourceNotFoundException;
+import edu.sst.campusequipmentlending.exception.EquipmentItemNotFoundException;
+import edu.sst.campusequipmentlending.exception.LendingDeskProfileNotFoundException;
 import edu.sst.campusequipmentlending.repository.EquipmentItemRepository;
 import edu.sst.campusequipmentlending.repository.LendingDeskProfileRepository;
 import org.springframework.dao.OptimisticLockingFailureException;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.List;
 
 @Service
 @Transactional(readOnly = true)
@@ -39,8 +39,8 @@ public class EquipmentItemService {
         return save(item);
     }
 
-    public List<EquipmentItemResponse> findAll() {
-        return items.findAll(Sort.by("id")).stream().map(this::toResponse).toList();
+    public EquipmentItemPageResponse findAll(int page, int size) {
+        return toPage(Requests.page(page, size, paging -> items.findAll(paging)));
     }
 
     public EquipmentItemResponse findById(Long id) {
@@ -76,23 +76,29 @@ public class EquipmentItemService {
         return save(item);
     }
 
-    public List<EquipmentItemResponse> searchByTag(String tag) {
-        return items.findDistinctByTag(Tags.normalize(tag)).stream().map(this::toResponse).toList();
+    public EquipmentItemPageResponse searchByTag(String tag, int page, int size) {
+        return toPage(Requests.page(page, size, paging -> items.findDistinctByTag(Tags.normalize(tag), paging)));
     }
 
-    public List<EquipmentItemResponse> findByOwnerId(Long ownerId) {
+    public EquipmentItemPageResponse findByOwnerId(Long ownerId, int page, int size) {
         getOwner(ownerId);
-        return items.findByOwner_Id(ownerId, Sort.by("id")).stream().map(this::toResponse).toList();
+        return toPage(Requests.page(page, size, paging -> items.findByOwner_Id(ownerId, paging)));
+    }
+
+    private EquipmentItemPageResponse toPage(Page<EquipmentItem> result) {
+        return new EquipmentItemPageResponse(result.map(this::toResponse));
     }
 
     private EquipmentItem get(Long id) {
+        Requests.checkId(id);
         return items.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Equipment item", id));
+                .orElseThrow(() -> new EquipmentItemNotFoundException(id));
     }
 
     private LendingDeskProfile getOwner(Long ownerId) {
+        Requests.checkId(ownerId);
         return profiles.findById(ownerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Lending desk profile", ownerId));
+                .orElseThrow(() -> new LendingDeskProfileNotFoundException(ownerId));
     }
 
     /** Flushes now, so that a concurrent change to the same item is reported as a 409. */

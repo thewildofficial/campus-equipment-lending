@@ -25,13 +25,13 @@ class RestartTests {
             desk = api.post("/api/profiles", """
                     {"name":"Desk","email":"desk@example.test","description":"Audio","tags":["audio"]}""").body();
             item = api.post("/api/listings", """
-                    {"name":"Mic","description":"USB","tags":["mic"],"ownerId":%d}"""
+                    {"name":"Mic","description":"USB mic","tags":["mic"],"ownerId":%d}"""
                     .formatted(desk.get("id").asLong())).body();
         }
         try (ConfigurableApplicationContext app = start()) {
             ApiClient api = client(app);
             assertThat(api.get("/api/profiles/" + desk.get("id")).body()).isEqualTo(desk);
-            assertThat(api.get("/api/listings/by-owner/" + desk.get("id")).body().get(0)).isEqualTo(item);
+            assertThat(api.get("/api/listings/by-owner/" + desk.get("id")).body().get("content").get(0)).isEqualTo(item);
         }
     }
 
